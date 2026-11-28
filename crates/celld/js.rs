@@ -715,16 +715,36 @@ impl CellJob {
     }
 }
 
+fn fetch_client_builder() -> reqwest::ClientBuilder {
+    let idle = crate::env_vars::positive_or("CELLD_FETCH_TIMEOUT_S", 120)
+        .expect("validated CELLD_FETCH_TIMEOUT_S");
+    // Do not set a total timeout: a response that keeps making progress can
+    // legitimately outlive the idle limit.
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(120))
+        .read_timeout(std::time::Duration::from_secs(idle))
+}
+
+#[cfg(test)]
+mod fetch_client_tests {
+    #[test]
+    fn connect_timeout_is_set_without_a_total_timeout() {
+        let builder = format!("{:?}", super::fetch_client_builder());
+        assert!(builder.contains("connect_timeout: 120s"), "{builder}");
+        assert!(!builder.contains(", timeout:"), "{builder}");
+    }
+}
+
 thread_local! {
     // One outbound HTTP client per JS thread — building it per fetch rebuilds
     // the TLS stack every call (async-op-hazards.md).
-    static HTTP: reqwest::Client = reqwest::Client::new();
-    static HTTP_MANUAL: reqwest::Client = reqwest::Client::builder()
+    static HTTP: reqwest::Client = fetch_client_builder().build().unwrap();
+    static HTTP_MANUAL: reqwest::Client = fetch_client_builder()
         .redirect(reqwest::redirect::Policy::none()).build().unwrap();
     // A separate policy stops an `error` request before reqwest can replay it
     // at the destination. Inspecting the final response would be too late:
     // the method, body, and credentials could already have left the process.
-    static HTTP_ERROR: reqwest::Client = reqwest::Client::builder()
+    static HTTP_ERROR: reqwest::Client = fetch_client_builder()
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             attempt.error("fetch redirect mode is error")
         })).build().unwrap();
@@ -9192,13 +9212,7 @@ fn op_fetch(
             finish(false, None, Some(error.clone()));
         })?;
         let m = reqwest::Method::from_bytes(method.as_bytes()).unwrap_or(reqwest::Method::GET);
-        // a timeout bounds a black-hole host: the future settles (Err) instead
-        // of parking run_loop forever — the hang the Drop guard can't catch.
-        let fetch_timeout = crate::env_vars::positive_or("CELLD_FETCH_TIMEOUT_S", 120)
-            .expect("validated CELLD_FETCH_TIMEOUT_S");
-        let mut rb = client
-            .request(m, &url)
-            .timeout(std::time::Duration::from_secs(fetch_timeout));
+        let mut rb = client.request(m, &url);
         // reqwest omits Content-Length for an empty Vec, which collapses the
         // wire representation of `Some([])` into the representation of
         // `None`. Install the zero length here unless the Worker supplied a
@@ -11092,7 +11106,7 @@ impl IoContext {
         self.redirect_client
             .get_or_init(|| {
                 let context = Arc::downgrade(self);
-                reqwest::Client::builder()
+                fetch_client_builder()
                     .redirect(reqwest::redirect::Policy::custom(move |attempt| {
                         if attempt.previous().len() >= 10 {
                             return attempt.error("too many redirects");

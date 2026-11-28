@@ -365,7 +365,10 @@ TUNING:
   CELLD_ALARM_RESIDENT_MS         Near-alarm residency window
   CELLD_WAKER_TICK_MS             Orphan-alarm scan interval
   CELLD_V8_HEAP_LIMIT_MB          Per-isolate V8 heap limit
-  CELLD_FETCH_TIMEOUT_S           Outbound fetch timeout
+  CELLD_FETCH_TIMEOUT_S           Outbound fetch read inactivity timeout in seconds
+                                  (default 120; includes waiting for response headers;
+                                  previously a total request timeout). Connect timeout
+                                  is 120 seconds; there is no total fetch timeout.
   CELLD_HANDLER_BUDGET_S          JavaScript handler budget
   CELLD_TOKIO_THREADS             Tokio runtime worker threads
   CELLD_DURABILITY                `fleet` acks when every follower holds the

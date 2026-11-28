@@ -634,6 +634,12 @@ For the full list, including advanced tuning switches, run `celld -h`. An
 unset variable selects its default. A Boolean variable accepts only `0` or
 `1`. celld exits at startup on an invalid value.
 
+`CELLD_FETCH_TIMEOUT_S` sets the outbound Worker fetch read inactivity limit
+in seconds (default 120). It also bounds waiting for response headers; it is
+not a total response deadline, so a body that keeps making progress may take
+longer. The connection timeout is 120 seconds. Earlier versions applied this
+variable as a total request timeout.
+
 | variable | purpose |
 | --- | --- |
 | `CELLD_BUCKET` | The fleet bucket, and an optional key prefix. The same as `--bucket` |
